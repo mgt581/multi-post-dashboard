@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import worker from '../worker.js';
-import { recordLifecycleUser, recordSourceVisit, sendLifecycleEmails, lifecycleEmail, firstNameOf } from '../lifecycle-emails.mjs';
+import { recordFunnelStep, recordLifecycleUser, recordSourceVisit, sendLifecycleEmails, lifecycleEmail, firstNameOf } from '../lifecycle-emails.mjs';
 
 const DAY = 86400;
 function fixture() {
   const sqlite = new DatabaseSync(':memory:');
-  for (const file of ['schema.sql', 'migrations/0009_play_subscriptions.sql', 'migrations/0012_publication_reservations.sql', 'migrations/0020_lifecycle_emails.sql', 'migrations/0021_lifecycle_winback.sql', 'migrations/0022_signup_source.sql', 'migrations/0023_lifecycle_stuck.sql']) {
+  for (const file of ['schema.sql', 'migrations/0009_play_subscriptions.sql', 'migrations/0012_publication_reservations.sql', 'migrations/0020_lifecycle_emails.sql', 'migrations/0021_lifecycle_winback.sql', 'migrations/0022_signup_source.sql', 'migrations/0023_lifecycle_stuck.sql', 'migrations/0024_funnel_steps.sql']) {
     sqlite.exec(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
   }
   const db = { prepare(sql) { let args = []; return {
@@ -171,4 +171,25 @@ test('"what stopped you?" waits at least 2 days after the day-2 nudge', async ()
   assert.equal(m.sent.length, 0);
   await sendLifecycleEmails({ DB: db, RESEND_API_KEY: 'test' }, { now: now + 1.5 * DAY, fetchImpl: m.fetchImpl, gapMs: 0 });
   assert.equal(m.sent.length, 1);
+});
+
+test('first-post funnel: /api/step counts known steps per day and ignores anything else', async () => {
+  const { sqlite, db } = fixture();
+  const now = Date.UTC(2026, 10, 29, 12);
+  assert.equal(await recordFunnelStep(db, 'video_picked', now), true);
+  assert.equal(await recordFunnelStep(db, 'video_picked', now), true);
+  assert.equal(await recordFunnelStep(db, 'drop table', now), false);
+  assert.equal(await recordFunnelStep(db, '', now), false);
+  const res = await worker.fetch(new Request('https://test.invalid/api/step?s=publish_pressed', { method: 'POST' }), { DB: db });
+  assert.equal(res.status, 204);
+  const rows = sqlite.prepare('SELECT step, count FROM funnel_steps ORDER BY step').all().map(r => [r.step, r.count]);
+  assert.deepEqual(rows, [['publish_pressed', 1], ['video_picked', 2]]);
+});
+
+test('every page on the way to a first post loads funnel.js', () => {
+  for (const page of ['folder.html', 'publish-choice.html', 'create-post.html', 'uploadimages.html']) {
+    assert.match(readFileSync(new URL(`../${page}`, import.meta.url), 'utf8'), /<script src="funnel\.js" defer><\/script>/, page);
+  }
+  const js = readFileSync(new URL('../funnel.js', import.meta.url), 'utf8');
+  for (const id of ['firstPostLink', 'generateBtn', 'firstPostCard']) assert.match(js, new RegExp(id));
 });

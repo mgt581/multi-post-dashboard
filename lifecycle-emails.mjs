@@ -47,6 +47,19 @@ export async function recordSourceVisit(db, source, now = Date.now()) {
   return true;
 }
 
+const FUNNEL_STEPS = new Set(["first_post_card", "first_post_click", "choose_type", "video_page", "image_page",
+  "video_picked", "image_picked", "ai_caption", "publish_pressed"]);
+
+// Counts one step on the way to a first post (from funnel.js), per UTC day. Unknown steps are ignored.
+export async function recordFunnelStep(db, step, now = Date.now()) {
+  const name = String(step || "");
+  if (!FUNNEL_STEPS.has(name)) return false;
+  const day = new Date(now).toISOString().slice(0, 10);
+  await db.prepare(`INSERT INTO funnel_steps (step, day, count) VALUES (?, ?, 1)
+    ON CONFLICT(step, day) DO UPDATE SET count = count + 1`).bind(name, day).run();
+  return true;
+}
+
 function unsubscribeUrl(row) {
   return `${SITE}/api/unsubscribe?u=${encodeURIComponent(row.user_id)}&t=${encodeURIComponent(row.unsubscribe_token)}`;
 }
