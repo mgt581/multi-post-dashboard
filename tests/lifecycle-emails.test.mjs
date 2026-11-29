@@ -8,7 +8,7 @@ import { recordLifecycleUser, recordSourceVisit, sendLifecycleEmails, lifecycleE
 const DAY = 86400;
 function fixture() {
   const sqlite = new DatabaseSync(':memory:');
-  for (const file of ['schema.sql', 'migrations/0009_play_subscriptions.sql', 'migrations/0012_publication_reservations.sql', 'migrations/0020_lifecycle_emails.sql', 'migrations/0021_lifecycle_winback.sql', 'migrations/0022_signup_source.sql']) {
+  for (const file of ['schema.sql', 'migrations/0009_play_subscriptions.sql', 'migrations/0012_publication_reservations.sql', 'migrations/0020_lifecycle_emails.sql', 'migrations/0021_lifecycle_winback.sql', 'migrations/0022_signup_source.sql', 'migrations/0023_lifecycle_stuck.sql']) {
     sqlite.exec(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
   }
   const db = { prepare(sql) { let args = []; return {
@@ -138,4 +138,37 @@ test('the landing page saves ?src and the app sends it with billing status', () 
   assert.match(index, /signup-source\.js/);
   assert.match(app, /signup-source\.js/);
   assert.match(app, /&src=\$\{encodeURIComponent\(signupSource\)\}/);
+});
+
+test('"what stopped you?" goes once, day 4+, only to people who connected an account but never posted', async () => {
+  const { sqlite, db } = fixture();
+  const now = 2_000_000_000;
+  for (const id of ['stuck', 'unconnected', 'poster', 'tooNew', 'tooOld']) {
+    const daysAgo = id === 'tooNew' ? 3 : id === 'tooOld' ? 25 : 6;
+    await recordLifecycleUser(db, { userId: id, email: `${id}@example.com`, emailVerified: true, createdAt: (now - daysAgo * DAY) * 1000 });
+  }
+  sqlite.prepare('UPDATE lifecycle_emails SET welcome_sent_at = ?, nudge_sent_at = ?').run(now - 5 * DAY, now - 3 * DAY);
+  for (const id of ['stuck', 'poster', 'tooNew', 'tooOld']) sqlite.prepare("INSERT INTO accounts (user_id, folder_id, platform) VALUES (?, 1, 'tiktok')").run(id);
+  sqlite.prepare("INSERT INTO billing_publish_slots (id,user_id,platform,month_start,status) VALUES ('p1','poster','tiktok',0,'completed')").run();
+  const env = { DB: db, RESEND_API_KEY: 'test' };
+  const m = mailer();
+  await sendLifecycleEmails(env, { now, fetchImpl: m.fetchImpl, gapMs: 0 });
+  assert.deepEqual(m.sent.map(e => [e.to[0], e.subject]), [['stuck@example.com', 'Quick question about MultiPost']]);
+  assert.match(m.sent[0].text, /what stopped you\?/);
+  assert.match(m.sent[0].text, /Unsubscribe: /);
+  await sendLifecycleEmails(env, { now: now + 300, fetchImpl: m.fetchImpl, gapMs: 0 });
+  assert.equal(m.sent.length, 1, 'never twice');
+});
+
+test('"what stopped you?" waits at least 2 days after the day-2 nudge', async () => {
+  const { sqlite, db } = fixture();
+  const now = 2_000_000_000;
+  await recordLifecycleUser(db, { userId: 'late', email: 'late@example.com', emailVerified: true, createdAt: (now - 8 * DAY) * 1000 });
+  sqlite.prepare('UPDATE lifecycle_emails SET welcome_sent_at = ?, nudge_sent_at = ?').run(now - 8 * DAY, now - DAY);
+  sqlite.prepare("INSERT INTO accounts (user_id, folder_id, platform) VALUES ('late', 1, 'youtube')").run();
+  const m = mailer();
+  await sendLifecycleEmails({ DB: db, RESEND_API_KEY: 'test' }, { now, fetchImpl: m.fetchImpl, gapMs: 0 });
+  assert.equal(m.sent.length, 0);
+  await sendLifecycleEmails({ DB: db, RESEND_API_KEY: 'test' }, { now: now + 1.5 * DAY, fetchImpl: m.fetchImpl, gapMs: 0 });
+  assert.equal(m.sent.length, 1);
 });

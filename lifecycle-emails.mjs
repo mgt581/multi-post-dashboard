@@ -2,6 +2,7 @@
 //  1. Welcome: soon after sign-up (accounts created in the last 3 days only).
 //  2. Day 2 nudge: 48h after sign-up if the account has not posted yet.
 //  3. Free posts used: once any platform's 3 free posts are used.
+//  3b. "What stopped you?": day 4+ (up to day 21), only if they connected an account but still have not posted.
 //  4. Win-back (one-off): rows marked winback_due = 1, for sign-ups from before the Free plan.
 // Nobody on a trial, a paid plan, or who unsubscribed is emailed. Each email is sent once.
 
@@ -63,6 +64,10 @@ export function lifecycleEmail(kind, row) {
       subject: "Your first post takes 2 minutes",
       text: `${hi}\n\nYou haven't used your free posts yet, so here's the quickest way:\n\n1. Open ${SITE}/app.html\n2. Connect one account (YouTube, TikTok or Facebook)\n3. Upload one video or image and let MultiPost write the caption\n4. Press Publish\n\nYou've got 3 free posts on each platform, no card needed.\n\nStuck on any step? Reply to this email and I'll help you myself.`
     },
+    stuck: {
+      subject: "Quick question about MultiPost",
+      text: `${hi}\n\nI noticed you connected an account to MultiPost but haven't made a post yet.\n\nCan I ask what stopped you? Just hit reply. Even one word helps:\n\n- No video ready yet\n- Something didn't work\n- Not sure how it works\n- Something else\n\nI read every reply myself and I'm fixing things based on what people tell me.\n\nIf you do have a video ready, you're one step away: open ${SITE}/app.html, upload it and press Publish. Your account is still connected and your 3 free posts on each platform are waiting.`
+    },
     winback: {
       subject: "MultiPost is now free to try, no card needed",
       text: `${hi}\n\nYou signed up for MultiPost last week. Back then you had to start a trial before you could do anything, and I don't think that was fair.\n\nSo I've changed it. You now get 3 free posts on each of YouTube, TikTok and Facebook, with no card and no trial needed.\n\n1. Open ${SITE}/app.html (you're already signed up)\n2. Connect an account\n3. Upload a video or image. MultiPost writes the caption and hashtags for each platform\n4. Press Publish\n\nIf anything gets in your way, just reply to this email and I'll help you myself.`
@@ -90,6 +95,11 @@ async function hasAccess(db, userId, email) {
 async function postsMade(db, userId) {
   const row = await db.prepare(`SELECT COUNT(*) AS c FROM billing_publish_slots WHERE user_id = ? AND status = 'completed'`).bind(userId).first();
   return Number(row?.c || 0);
+}
+
+async function hasConnectedAccount(db, userId) {
+  const row = await db.prepare(`SELECT 1 FROM accounts WHERE user_id = ? AND platform IN ('youtube','facebook_page','tiktok') LIMIT 1`).bind(userId).first();
+  return Boolean(row);
 }
 
 async function freePostsUsedUp(db, userId) {
@@ -130,9 +140,10 @@ export async function sendLifecycleEmails(env, { now = Math.floor(Date.now() / 1
   const { results } = await db.prepare(`SELECT * FROM lifecycle_emails WHERE unsubscribed_at IS NULL AND (
       (welcome_sent_at IS NULL AND signed_up_at > ?)
       OR (nudge_sent_at IS NULL AND signed_up_at <= ? AND signed_up_at > ?)
+      OR (stuck_sent_at IS NULL AND signed_up_at <= ? AND signed_up_at > ?)
       OR free_used_sent_at IS NULL
       OR (winback_due = 1 AND winback_sent_at IS NULL))
-    ORDER BY signed_up_at DESC LIMIT 200`).bind(now - 3 * DAY, now - 2 * DAY, now - 10 * DAY).all();
+    ORDER BY signed_up_at DESC LIMIT 200`).bind(now - 3 * DAY, now - 2 * DAY, now - 10 * DAY, now - 4 * DAY, now - 21 * DAY).all();
   let sent = 0;
   for (const row of results || []) {
     if (sent >= limit) break;
@@ -144,8 +155,11 @@ export async function sendLifecycleEmails(env, { now = Math.floor(Date.now() / 1
     else if (!row.free_used_sent_at && !row.welcome_sent_at && row.signed_up_at > now - 3 * DAY) kind = "welcome";
     else if (!row.free_used_sent_at && !row.nudge_sent_at && row.welcome_sent_at && row.signed_up_at <= now - 2 * DAY && row.signed_up_at > now - 10 * DAY
       && await postsMade(db, row.user_id) === 0) kind = "nudge";
+    else if (!row.free_used_sent_at && !row.stuck_sent_at && row.welcome_sent_at && row.signed_up_at <= now - 4 * DAY && row.signed_up_at > now - 21 * DAY
+      && (!row.nudge_sent_at || row.nudge_sent_at <= now - 2 * DAY)
+      && await postsMade(db, row.user_id) === 0 && await hasConnectedAccount(db, row.user_id)) kind = "stuck";
     if (!kind) continue;
-    const column = { welcome: "welcome_sent_at", nudge: "nudge_sent_at", free_used: "free_used_sent_at", winback: "winback_sent_at" }[kind];
+    const column = { welcome: "welcome_sent_at", nudge: "nudge_sent_at", free_used: "free_used_sent_at", winback: "winback_sent_at", stuck: "stuck_sent_at" }[kind];
     // Claim first so two overlapping cron runs can never send the same email twice.
     const claimed = await db.prepare(`UPDATE lifecycle_emails SET ${column} = ? WHERE user_id = ? AND ${column} IS NULL`).bind(now, row.user_id).run();
     if (!Number(claimed?.meta?.changes ?? claimed?.changes ?? 0)) continue;
