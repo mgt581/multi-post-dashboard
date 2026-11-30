@@ -260,3 +260,9 @@ test("local fallback avoids generic viral and engagement filler", () => {
   const output = JSON.stringify(makeLocalFallback("Handmade jewellery phone photography tutorial")).toLowerCase();
   for (const phrase of ["must watch", "viral", "trending", "fyp", "like and follow"]) assert.equal(output.includes(phrase), false);
 });
+
+test("keeps the model's own hashtags and caption when output is already valid", async () => {
+  const result = await generateSeo({ AI: { run: async () => ({ response: JSON.stringify(validSeo) }) } }, { topic: "FIFA Street 2 PS2 gameplay" }, { provider: "cloudflare" });
+  assert.equal(result.data.tiktok.allInOne, validSeo.tiktok.allInOne);
+  assert.equal(result.data.facebook.descriptionAndTags, validSeo.facebook.descriptionAndTags);
+});

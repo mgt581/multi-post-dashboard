@@ -260,7 +260,7 @@ async function callClaude(env, input, repairErrors) {
     fallbacks: "default",
     system: SYSTEM_PROMPT,
     messages: [{ role: "user", content }],
-    output_config: { effort: "medium", format: { type: "json_schema", schema: CLAUDE_SEO_SCHEMA } }
+    output_config: { effort: "low", format: { type: "json_schema", schema: CLAUDE_SEO_SCHEMA } }
   });
   if (response.stop_reason === "refusal") throw new Error(`Claude declined: ${response.stop_details?.category || "refusal"}`);
   if (response.stop_reason === "max_tokens") throw new Error("Claude response was cut off");
@@ -352,7 +352,9 @@ async function generateValidated(provider, env, input, options = {}) {
       : provider === "openai"
         ? await callOpenAI(env, input, validationErrors)
         : await callCloudflare(env, input, validationErrors, options.cloudflareModel);
-    const candidate = fillRelevantHashtags(rawCandidate, input);
+    // Only rebuild hashtags when the model's own output breaks a rule; running
+    // the repair on valid output replaced good hashtags and truncated captions.
+    const candidate = validateSeo(rawCandidate).length ? fillRelevantHashtags(rawCandidate, input) : rawCandidate;
     validationErrors = validateSeo(candidate);
     if (validationErrors.length) throw new Error(`Invalid SEO output: ${validationErrors.join("; ")}`);
     return cleanSeo(candidate);
