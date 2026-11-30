@@ -1,3 +1,6 @@
+import Anthropic from "@anthropic-ai/sdk";
+
+const CLAUDE_MODEL = "claude-opus-5-5";
 const OPENAI_MODEL = "gpt-4o-2024-08-06";
 const CLOUDFLARE_TEXT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const CLOUDFLARE_VISION_MODEL = "@cf/meta/llama-3.2-11b-vision-instruct";
@@ -229,6 +232,43 @@ async function retry(operation, { attempts = 2 } = {}) {
   throw lastError;
 }
 
+// Claude structured outputs don't accept string length limits, so they are
+// stripped here and enforced afterwards by validateSeo().
+function withoutLengthLimits(schema) {
+  if (Array.isArray(schema)) return schema.map(withoutLengthLimits);
+  if (!schema || typeof schema !== "object") return schema;
+  const copy = {};
+  for (const [key, value] of Object.entries(schema)) {
+    if (key === "minLength" || key === "maxLength") continue;
+    copy[key] = withoutLengthLimits(value);
+  }
+  return copy;
+}
+const CLAUDE_SEO_SCHEMA = withoutLengthLimits(SEO_SCHEMA);
+
+async function callClaude(env, input, repairErrors) {
+  if (!env.ANTHROPIC_API_KEY) throw new Error("Claude is not configured");
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: 45_000 });
+  const content = [{ type: "text", text: userPrompt(input, repairErrors) }];
+  if (input.imageBase64) {
+    content.unshift({ type: "image", source: { type: "base64", media_type: input.imageMimeType || "image/jpeg", data: input.imageBase64 } });
+  }
+  const response = await client.beta.messages.create({
+    model: CLAUDE_MODEL,
+    max_tokens: 16000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system: SYSTEM_PROMPT,
+    messages: [{ role: "user", content }],
+    output_config: { effort: "medium", format: { type: "json_schema", schema: CLAUDE_SEO_SCHEMA } }
+  });
+  if (response.stop_reason === "refusal") throw new Error(`Claude declined: ${response.stop_details?.category || "refusal"}`);
+  if (response.stop_reason === "max_tokens") throw new Error("Claude response was cut off");
+  const textBlock = response.content.find((block) => block.type === "text");
+  if (!textBlock) throw new Error("Claude returned no text");
+  return parseModelOutput(textBlock.text);
+}
+
 async function callOpenAI(env, input, repairErrors) {
   if (!env.OPENAI_API_KEY) {
     if (!env.OPENAI_BASELINE_URL) throw new Error("OpenAI is not configured");
@@ -307,9 +347,11 @@ async function generateValidated(provider, env, input, options = {}) {
   let attempts = 0;
   const data = await retry(async () => {
     attempts += 1;
-    const rawCandidate = provider === "openai"
-      ? await callOpenAI(env, input, validationErrors)
-      : await callCloudflare(env, input, validationErrors, options.cloudflareModel);
+    const rawCandidate = provider === "claude"
+      ? await callClaude(env, input, validationErrors)
+      : provider === "openai"
+        ? await callOpenAI(env, input, validationErrors)
+        : await callCloudflare(env, input, validationErrors, options.cloudflareModel);
     const candidate = fillRelevantHashtags(rawCandidate, input);
     validationErrors = validateSeo(candidate);
     if (validationErrors.length) throw new Error(`Invalid SEO output: ${validationErrors.join("; ")}`);
@@ -335,7 +377,9 @@ export function makeLocalFallback(topic) {
 }
 
 export async function generateSeo(env, input, options = {}) {
-  const order = options.provider ? [options.provider] : ["openai", "cloudflare"];
+  // Claude first; OpenAI stays as a paid backup while it is still configured;
+  // Cloudflare Workers AI is the free emergency fallback.
+  const order = options.provider ? [options.provider] : ["claude", "openai", "cloudflare"];
   const failures = [];
   for (const provider of order) {
     try {
@@ -344,8 +388,8 @@ export async function generateSeo(env, input, options = {}) {
         success: true,
         data: result.data,
         provider,
-        fallbackUsed: provider !== "openai",
-        telemetry: { provider, model: provider === "openai" ? OPENAI_MODEL : (input.imageBase64 ? `${CLOUDFLARE_VISION_MODEL} + ${options.cloudflareModel || CLOUDFLARE_TEXT_MODEL}` : (options.cloudflareModel || CLOUDFLARE_TEXT_MODEL)), attempts: result.attempts, durationMs: result.durationMs, failures }
+        fallbackUsed: provider !== "claude",
+        telemetry: { provider, model: provider === "claude" ? CLAUDE_MODEL : provider === "openai" ? OPENAI_MODEL :(input.imageBase64 ? `${CLOUDFLARE_VISION_MODEL} + ${options.cloudflareModel || CLOUDFLARE_TEXT_MODEL}` : (options.cloudflareModel || CLOUDFLARE_TEXT_MODEL)), attempts: result.attempts, durationMs: result.durationMs, failures }
       };
     } catch (error) {
       failures.push({ provider, reason: String(error?.message || error).slice(0, 240) });
@@ -408,4 +452,4 @@ export async function normalizeSeoInput(payload = {}) {
   return normalized;
 }
 
-export const SEO_MODELS = { openai: OPENAI_MODEL, cloudflareText: CLOUDFLARE_TEXT_MODEL, cloudflareVision: CLOUDFLARE_VISION_MODEL };
+export const SEO_MODELS = { claude: CLAUDE_MODEL, openai: OPENAI_MODEL, cloudflareText: CLOUDFLARE_TEXT_MODEL, cloudflareVision: CLOUDFLARE_VISION_MODEL };

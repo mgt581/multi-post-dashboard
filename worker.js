@@ -1490,7 +1490,7 @@ Follow for daily trending content! \u{1F44F}
         if (!input.topic.trim() && !input.imageBase64) {
           return new Response(JSON.stringify({ error: "Provide an image, a text prompt, or both" }), { status: 400, headers: jsonHeaders });
         }
-        const requestedProvider = env.ALLOW_SEO_PROVIDER_OVERRIDE === "true" && ["openai", "cloudflare"].includes(body.provider)
+        const requestedProvider = env.ALLOW_SEO_PROVIDER_OVERRIDE === "true" && ["claude", "openai", "cloudflare"].includes(body.provider)
           ? body.provider
           : undefined;
         const result = await generateWithCredits(userId, billingGate, body, input, requestedProvider ? { provider: requestedProvider } : {});
