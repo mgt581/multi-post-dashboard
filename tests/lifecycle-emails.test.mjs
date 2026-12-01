@@ -202,3 +202,19 @@ test('video page leads with one "Pick a video" step that fills all three platfor
   assert.match(html, /\["ytVideoFile", "ttVideoFile", "fbVideoFile"\]/);
   assert.match(html, /Post a photo instead/);
 });
+
+test('video page: AI reads a frame from the video, one Publish-to-all button, unconnected platforms hidden, done screen', () => {
+  const html = readFileSync(new URL('../create-post.html', import.meta.url), 'utf8');
+  assert.match(html, /<div id="photoOptions" hidden>/, 'photo and image-URL boxes are hidden');
+  assert.match(html, /window\.seoImageDataUrl \|\| window\.videoFrameDataUrl/, 'captions use the video frame');
+  assert.match(html, /function grabVideoFrame\(file\)/);
+  assert.match(html, /id="publishAllBtn"[^>]*onclick="publishAll\(\)"/);
+  assert.match(html, /function updatePlatformVisibility\(\)/);
+  assert.match(html, /if \(data\.youtubeUrl && !publishAllMode\)/, 'no YouTube pop-up in the middle of Publish to all');
+  assert.match(html, /id="firstPostDone"/);
+  for (const fn of ['publishYouTube', 'publishTikTok', 'publishFacebook']) {
+    const body = html.slice(html.indexOf(`async function ${fn}()`), html.indexOf('async function', html.indexOf(`async function ${fn}()`) + 20));
+    assert.match(body, /return true;/, `${fn} reports success`);
+    assert.match(body, /return false;/, `${fn} reports failure`);
+  }
+});

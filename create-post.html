@@ -189,6 +189,16 @@
     .visually-hidden { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
     #mainVideoInfo strong { color: inherit; }
     #postPhotoInstead { color: var(--success); font-weight: 700; }
+    #videoFramePreview { max-width: 220px; max-height: 160px; border-radius: 10px; object-fit: cover; }
+    .publish-all-card { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 10px; border: 2px solid var(--success); }
+    .card.outputs[hidden] { display: none !important; }
+    .done-overlay { position: fixed; inset: 0; background: rgba(2, 6, 23, .78); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 1000; }
+    .done-overlay[hidden] { display: none; }
+    .done-card { background: #0f1b2d; border: 2px solid var(--success); border-radius: 18px; padding: 24px; max-width: 420px; width: 100%; text-align: center; display: flex; flex-direction: column; gap: 10px; }
+    .done-emoji { font-size: 48px; }
+    .done-card ul { list-style: none; padding: 0; margin: 0; text-align: left; display: flex; flex-direction: column; gap: 6px; }
+    .done-card a { color: var(--success); font-weight: 700; }
+    .done-actions { display: flex; flex-direction: column; gap: 8px; }
     .btn:disabled { opacity: 0.6; cursor: not-allowed; }
 
     .trial-cta {
@@ -405,6 +415,7 @@
       <label class="btn pick-video-btn" for="mainVideoFile">🎬 Pick a video</label>
       <input id="mainVideoFile" type="file" accept="video/*" class="visually-hidden">
       <div id="mainVideoInfo" class="small" aria-live="polite"></div>
+      <img id="videoFramePreview" alt="Preview from your video" hidden>
       <p class="small">Only got a photo? <a id="postPhotoInstead" href="uploadimages.html">Post a photo instead &rarr;</a></p>
     </section>
 
@@ -439,8 +450,10 @@
     </section>
 
     <section class="card hero">
-      <div class="step-title">Step 2 · Describe it and let AI write your captions</div>
+      <div class="step-title">Step 2 · Let AI write your captions</div>
+      <p class="small">The AI looks at your video and writes the titles, captions and hashtags for you.</p>
       <div style="display: flex; gap: 12px; flex-direction: column;">
+        <div id="photoOptions" hidden>
         <div>
           <label for="seoImage">📸 Add a photo for better captions <span class="small" style="color: var(--muted);">(optional)</span></label>
           <input id="seoImage" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" style="width: 100%; margin-bottom: 8px;">
@@ -452,15 +465,16 @@
           <label for="seoImageUrl">🔗 Or paste image URL <span class="small" style="color: var(--muted);">(optional — AI analyzes the linked image)</span></label>
           <input id="seoImageUrl" type="url" placeholder="https://example.com/image.jpg" style="width: 100%; margin-bottom: 8px;">
         </div>
+        </div>
         
-        <label for="videoPrompt">💭 Describe your content <span class="small" style="color: var(--muted);">(required if no image — add both for best results)</span></label>
-        <textarea id="videoPrompt" rows="2" placeholder="Describe your video/post topic, niche, or idea (e.g. 'morning gym routine for beginners')"></textarea>
+        <label for="videoPrompt">💭 What's it about? <span class="small" style="color: var(--muted);">(optional, helps the AI)</span></label>
+        <textarea id="videoPrompt" rows="2" placeholder="e.g. 'new cakes at my bakery' or 'morning gym routine'"></textarea>
       </div>
 
       <div class="controls">
-        <button id="generateBtn" class="btn" onclick="generateSEO()" disabled>✨ Generate Trending SEO</button>
+        <button id="generateBtn" class="btn" onclick="generateSEO()" disabled>✨ Write my captions</button>
         <a id="trialCta" class="btn trial-cta" href="settings.html" hidden>VIEW SUBSCRIPTION OPTIONS</a>
-        <span id="status" class="status">Upload an image, enter a description, or both</span>
+        <span id="status" class="status">Pick your video, then press Write my captions</span>
         <div id="billingStatusText" class="billing-entitlement" aria-live="polite">Checking subscription…</div>
       </div>
       <div id="facebookPublishSuccess" class="publish-success" role="status">
@@ -525,7 +539,7 @@
       });
     </script>
 
-    <div class="step-title step-3">Step 3 · Check each post and press Publish</div>
+    <div class="step-title step-3">Step 3 · Check your captions (you can edit them)</div>
     <section class="grid">
       <div class="card outputs">
         <div class="section-title">
@@ -673,6 +687,25 @@
           <button class="btn secondary" onclick="copyFB()">📸 Copy & Go to Facebook</button>
         </div>
       </div>
+      <div class="card hero publish-all-card" id="publishAllCard">
+        <div class="step-title">Step 4 · Publish everywhere</div>
+        <p id="publishAllTargets" class="small">Checking your connected accounts…</p>
+        <button id="publishAllBtn" class="btn pick-video-btn" type="button" onclick="publishAll()">🚀 Publish to all my accounts</button>
+        <div id="publishAllProgress" class="small" aria-live="polite"></div>
+      </div>
+      <div id="firstPostDone" class="done-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="firstPostDoneTitle">
+        <div class="done-card">
+          <div class="done-emoji">🎉</div>
+          <h2 id="firstPostDoneTitle">You did it!</h2>
+          <p class="small">Your video is on its way to:</p>
+          <ul id="firstPostDoneList"></ul>
+          <p class="small">TikTok and Facebook can take a few minutes to show it.</p>
+          <div class="done-actions">
+            <button class="btn" type="button" onclick="location.reload()">🎬 Post another video</button>
+            <button class="btn secondary" type="button" onclick="goBackToWorkspace()">← Back to workspace</button>
+          </div>
+        </div>
+      </div>
 
        <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
@@ -719,8 +752,12 @@
   const publishButtons = [
     document.querySelector('button[onclick="publishYouTube()"]'),
     document.querySelector('button[onclick="publishTikTok()"]'),
-    document.querySelector('button[onclick="publishFacebook()"]')
+    document.querySelector('button[onclick="publishFacebook()"]'),
+    document.getElementById("publishAllBtn")
   ].filter(Boolean);
+  let publishAllMode = false;
+  let contextLoaded = false;
+  const postLinks = {};
   let billingReady = false;
   let hasBillingAccess = false;
 
@@ -1060,8 +1097,8 @@
   function setLoading(isLoading) {
     generateBtn.disabled = isLoading || (!hasBillingAccess && !freeDrafts);
     generateBtn.textContent = isLoading
-      ? "Generating trending SEO…"
-      : "✨ Generate Trending SEO";
+      ? "Writing your captions…"
+      : "✨ Write my captions";
   }
 
   function escapeHtml(value) {
@@ -1217,6 +1254,32 @@
       isLinked(activeTikTokName) ? `Connected: ${activeTikTokName}` : "No TikTok account linked",
       isLinked(activeTikTokName)
     );
+    updatePlatformVisibility();
+  }
+
+  function linkedPlatforms() {
+    return [
+      ["youtube", "YouTube", activeYouTubeName, "ytVideoFile"],
+      ["tiktok", "TikTok", activeTikTokName, "ttVideoFile"],
+      ["facebook", "Facebook", activeFacebookName, "fbVideoFile"]
+    ].filter(([, , name]) => isLinked(name));
+  }
+
+  // Only show the platforms this workspace has connected (all three if none are, so nothing looks broken).
+  function updatePlatformVisibility() {
+    if (!contextLoaded) return;
+    const linked = linkedPlatforms();
+    const show = { youtube: true, tiktok: true, facebook: true };
+    if (linked.length) for (const key of Object.keys(show)) show[key] = linked.some(([k]) => k === key);
+    const cardOf = (id) => document.getElementById(id)?.closest(".card.outputs");
+    const yt = cardOf("ytVideoFile"), tt = cardOf("ttVideoFile"), fb = cardOf("fbVideoFile");
+    if (yt) yt.hidden = !show.youtube;
+    if (tt) tt.hidden = !show.tiktok;
+    if (fb) fb.hidden = !show.facebook;
+    const targets = document.getElementById("publishAllTargets");
+    if (targets) targets.textContent = linked.length
+      ? `Posts to: ${linked.map(([, label, name]) => `${label} (${name})`).join(", ")}`
+      : "No accounts connected yet. Go back to your workspace and connect TikTok, YouTube or Facebook.";
   }
 
   async function loadFolderContext() {
@@ -1272,6 +1335,7 @@
         ? (fbPage.facebook_page_name || fbPage.nickname || "Facebook Page")
         : pickAccountName(fbUser);
       activeTikTokName   = pickAccountName(tt);
+      contextLoaded = true;
       updateContextUI();
     } catch {
       activeYouTubeName = "Error loading account";
@@ -1283,6 +1347,7 @@
 
   async function generateSEO() {
     await (window.seoImageProcessing || Promise.resolve());
+    await (window.videoFrameProcessing || Promise.resolve());
     if (!billingReady) await loadBillingStatus();
     if (!hasBillingAccess && !freeDrafts) {
       alert("Your free AI drafts need a verified account. Open Profile to review your options.");
@@ -1295,11 +1360,13 @@
       alert(window.seoImageError);
       return;
     }
-    const resolvedImageUrl = imageUrl || window.seoImageDataUrl || "";
+    const resolvedImageUrl = imageUrl || window.seoImageDataUrl || window.videoFrameDataUrl || "";
 
     if (!resolvedImageUrl && !prompt) {
-      alert("Please upload an image, paste an image URL, enter a description, or both");
-      return;
+      alert(document.getElementById("mainVideoFile")?.files?.length
+        ? "We couldn't read a preview from this video. Type a few words about it in \"What's it about?\" and try again."
+        : "Pick your video first (Step 1), or type what it's about.");
+      return false;
     }
 
     setLoading(true);
@@ -1307,7 +1374,7 @@
     const statusMsg = hasImage && prompt
       ? "AI analyzing image & description…"
       : hasImage
-        ? "AI analyzing image…"
+        ? (window.videoFrameDataUrl && resolvedImageUrl === window.videoFrameDataUrl ? "AI is looking at your video…" : "AI analyzing image…")
         : "AI generating SEO from description…";
     setStatus(statusMsg, "working");
 
@@ -1385,11 +1452,13 @@
       document.getElementById("fbDetails").value =
         coerceToText(facebook.descriptionAndTags || facebook.description) || "";
 
-      setStatus(`✨ Trending SEO generated${activeFolderName ? ` for "${activeFolderName}"` : ""}`, "success");
+      setStatus("✨ Captions ready. Check them below, then press Publish to all my accounts.", "success");
+      return true;
     } catch (err) {
       console.error(err);
       setStatus(err?.message || "SEO generation failed", "error");
-      alert(`SEO generation failed: ${err?.message || err}`);
+      alert(`Couldn't write captions: ${err?.message || err}`);
+      return false;
     } finally {
       setLoading(false);
     }
@@ -1574,8 +1643,9 @@
       const data = finalData || {};
       setStatus(`Published to "${activeYouTubeName}"`, "success");
       btn.textContent = "✅ Uploaded";
+      if (data.youtubeUrl) postLinks.youtube = data.youtubeUrl;
 
-      if (data.youtubeUrl) {
+      if (data.youtubeUrl && !publishAllMode) {
         const openNow = confirm(
           `Upload complete for "${activeYouTubeName}".\n\nOpen the uploaded video now?`
         );
@@ -1589,8 +1659,10 @@
       btn.disabled = false;
       btn.textContent = "🚀 Publish to YouTube";
       setStatus(err?.message || "YouTube upload failed", "error");
-      alert(`Upload failed:\n${err?.message || err}`);
+      alert(`YouTube upload failed:\n${err?.message || err}`);
+      return false;
     }
+    return true;
   }
 
   async function publishTikTok() {
@@ -1691,6 +1763,7 @@
         alert(`⚠️ Note: ${warning}`);
       }
       await waitForTikTokVideo(publishId, sessionId);
+      return true;
     } catch (err) {
       console.error(err);
       btn.disabled = false;
@@ -1698,7 +1771,8 @@
       setTikTokViewButton({ label: "View on TikTok", disabled: true });
       const msg = err?.message || "TikTok upload failed";
       setStatus(msg, "error");
-      alert(`Upload failed:\n${msg}`);
+      alert(`TikTok upload failed:\n${msg}`);
+      return false;
     }
   }
 
@@ -1818,13 +1892,16 @@
         label: "Facebook is processing video…",
         disabled: true
       });
+      if (publishedUrl) postLinks.facebook = publishedUrl;
       await waitForFacebookVideo(data.videoId, publishedUrl);
+      return true;
     } catch (err) {
       console.error(err);
       btn.disabled = false;
       btn.textContent = "📘 Publish to Facebook";
       setStatus(err?.message || "Facebook upload failed", "error");
-      alert(`Upload failed:\n${err?.message || err}`);
+      alert(`Facebook upload failed:\n${err?.message || err}`);
+      return false;
     }
   }
 
@@ -1884,15 +1961,142 @@
       strong.textContent = `✓ ${file.name}`;
       info.appendChild(strong);
       info.appendChild(document.createTextNode(copied
-        ? " is ready. Next: describe it below and press Generate."
+        ? " is ready. Next: press Write my captions below."
         : " picked. Please also choose it under each platform below."));
-      document.getElementById("videoPrompt")?.focus({ preventScroll: true });
+      const preview = document.getElementById("videoFramePreview");
+      window.videoFrameDataUrl = "";
+      if (preview) preview.hidden = true;
+      window.videoFrameProcessing = grabVideoFrame(file).then((dataUrl) => {
+        if (main.files?.[0] !== file) return;
+        window.videoFrameDataUrl = dataUrl;
+        if (dataUrl && preview) { preview.src = dataUrl; preview.hidden = false; }
+        if (!dataUrl) info.appendChild(document.createTextNode(" (We couldn't read a preview, so type a few words in \"What's it about?\" for the best captions.)"));
+      });
     });
   })();
   bindVideoFileInfo("ytVideoFile", "fileInfo");
   bindVideoFileInfo("ttVideoFile", "ttFileInfo");
   bindVideoFileInfo("fbVideoFile", "fbFileInfo");
 
+  // Takes one still frame (about 40% in) from the picked video, on this device, for the AI to look at.
+  function grabVideoFrame(file) {
+    return new Promise((resolve) => {
+      const url = URL.createObjectURL(file);
+      const video = document.createElement("video");
+      let finished = false;
+      let timer = null;
+      const done = (dataUrl) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        video.removeAttribute("src");
+        video.load();
+        URL.revokeObjectURL(url);
+        resolve(dataUrl);
+      };
+      timer = setTimeout(() => done(""), 10000);
+      video.muted = true;
+      video.playsInline = true;
+      video.preload = "auto";
+      video.addEventListener("error", () => done(""));
+      video.addEventListener("loadedmetadata", () => {
+        const d = Number(video.duration);
+        video.currentTime = Number.isFinite(d) && d > 0 ? Math.min(d * 0.4, Math.max(0, d - 0.1)) : 0.5;
+      });
+      video.addEventListener("seeked", () => {
+        try {
+          const w = video.videoWidth, h = video.videoHeight;
+          if (!w || !h) return done("");
+          const scale = Math.min(1, 1280 / Math.max(w, h));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(w * scale);
+          canvas.height = Math.round(h * scale);
+          canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+          done(canvas.toDataURL("image/jpeg", 0.85));
+        } catch (_) { done(""); }
+      });
+      video.src = url;
+    });
+  }
+
+  function captionsMissing() {
+    const val = (id) => (document.getElementById(id)?.value || "").trim();
+    return linkedPlatforms().some(([key]) =>
+      (key === "youtube" && !val("ytTitle")) || (key === "tiktok" && !val("ttAllInOne")) || (key === "facebook" && (!val("fbTitle") || !val("fbDetails"))));
+  }
+
+  async function publishAll() {
+    const btn = document.getElementById("publishAllBtn");
+    const progress = document.getElementById("publishAllProgress");
+    if (!billingReady) await loadBillingStatus();
+    if (!hasBillingAccess && !freeDrafts) { askForTrialToPublish(); return; }
+    if (!ensureFolderContext()) return;
+    const targets = linkedPlatforms();
+    if (!targets.length) {
+      alert("Connect TikTok, YouTube or Facebook in your workspace first.");
+      return;
+    }
+    if (!targets.some(([, , , id]) => document.getElementById(id)?.files?.length)) {
+      alert("Pick your video first (Step 1 at the top).");
+      document.getElementById("pickVideoStep")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    btn.disabled = true;
+    try {
+      if (captionsMissing()) {
+        progress.textContent = "Writing your captions first…";
+        const ok = await generateSEO();
+        if (!ok || captionsMissing()) { progress.textContent = "Add your captions above, then press Publish again."; return; }
+      }
+      publishAllMode = true;
+      const results = [];
+      const runners = { youtube: window.publishYouTube, tiktok: window.publishTikTok, facebook: window.publishFacebook };
+      for (const [key, label, name, inputId] of targets) {
+        const file = document.getElementById(inputId)?.files?.[0];
+        if (key === "facebook" && file && file.size > facebookVideoMaxBytes) {
+          results.push({ key, label, name, ok: false, note: "skipped: Facebook needs videos under 90MB" });
+          continue;
+        }
+        progress.textContent = `Posting to ${label}…`;
+        const ok = await runners[key]();
+        results.push({ key, label, name, ok: ok === true });
+      }
+      const posted = results.filter((r) => r.ok);
+      const missed = results.filter((r) => !r.ok);
+      progress.textContent = posted.length
+        ? `Done: ${posted.map((r) => r.label).join(", ")}${missed.length ? `. Not posted: ${missed.map((r) => r.label).join(", ")}` : ""}`
+        : "Nothing was posted. Check the messages above and try again.";
+      if (posted.length) showPostDone(results);
+    } finally {
+      publishAllMode = false;
+      btn.disabled = false;
+    }
+  }
+
+  function showPostDone(results) {
+    const list = document.getElementById("firstPostDoneList");
+    const overlay = document.getElementById("firstPostDone");
+    if (!list || !overlay) return;
+    list.replaceChildren(...results.map((r) => {
+      const li = document.createElement("li");
+      li.textContent = `${r.ok ? "✅" : "⚠️"} ${r.label} (${r.name})${r.ok ? "" : ` – ${r.note || "not posted"}`}`;
+      const link = r.ok && postLinks[r.key];
+      if (link && /^https:\/\//.test(link)) {
+        const a = document.createElement("a");
+        a.href = link;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = "View";
+        li.append(" ", a);
+      }
+      return li;
+    }));
+    overlay.hidden = false;
+  }
+
+  window.grabVideoFrame = grabVideoFrame;
+  window.publishAll = publishAll;
+  window.showPostDone = showPostDone;
   window.generateSEO = generateSEO;
   window.publishYouTube = publishYouTube;
   window.publishTikTok = publishTikTok;
