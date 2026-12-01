@@ -182,6 +182,13 @@
     }
 
     .btn:active { transform: translateY(1px); }
+    .step-title { font-weight: 800; font-size: 17px; margin-bottom: 6px; }
+    .step-title.step-3 { margin: 4px 2px -4px; }
+    .pick-video-step { display: flex; flex-direction: column; gap: 10px; border: 2px solid var(--success); }
+    .pick-video-btn { align-self: flex-start; font-size: 18px; padding: 14px 22px; cursor: pointer; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+    #mainVideoInfo strong { color: inherit; }
+    #postPhotoInstead { color: var(--success); font-weight: 700; }
     .btn:disabled { opacity: 0.6; cursor: not-allowed; }
 
     .trial-cta {
@@ -392,6 +399,14 @@
     </header>
 
     <div id="paywallBanner" class="paywall-banner"></div>
+    <section class="card hero pick-video-step" id="pickVideoStep">
+      <div class="step-title">Step 1 · Pick your video</div>
+      <p class="small">Pick it once and it's added to YouTube, TikTok and Facebook below.</p>
+      <label class="btn pick-video-btn" for="mainVideoFile">🎬 Pick a video</label>
+      <input id="mainVideoFile" type="file" accept="video/*" class="visually-hidden">
+      <div id="mainVideoInfo" class="small" aria-live="polite"></div>
+      <p class="small">Only got a photo? <a id="postPhotoInstead" href="uploadimages.html">Post a photo instead &rarr;</a></p>
+    </section>
 
     <section class="card hero">
       <div class="workspace-bar">
@@ -424,9 +439,10 @@
     </section>
 
     <section class="card hero">
+      <div class="step-title">Step 2 · Describe it and let AI write your captions</div>
       <div style="display: flex; gap: 12px; flex-direction: column;">
         <div>
-          <label for="seoImage">📸 Upload image <span class="small" style="color: var(--muted);">(optional — AI analyzes image for richer SEO)</span></label>
+          <label for="seoImage">📸 Add a photo for better captions <span class="small" style="color: var(--muted);">(optional)</span></label>
           <input id="seoImage" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" style="width: 100%; margin-bottom: 8px;">
           <div id="imagePreview" style="width: 100%; height: 200px; border: 2px dashed var(--border); border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--muted); background: rgba(255,255,255,0.02); font-size: 14px;">
             Select a JPEG, PNG, WebP or HEIC/HEIF photo (up to 25MB) — it will be optimised privately in your browser
@@ -509,6 +525,7 @@
       });
     </script>
 
+    <div class="step-title step-3">Step 3 · Check each post and press Publish</div>
     <section class="grid">
       <div class="card outputs">
         <div class="section-title">
@@ -1840,6 +1857,38 @@
     window.location.href = "app.html";
   }
 
+  // Step 1: one picker fills all three platform video inputs.
+  (function bindMainVideoPicker() {
+    const main = document.getElementById("mainVideoFile");
+    const info = document.getElementById("mainVideoInfo");
+    const photoLink = document.getElementById("postPhotoInstead");
+    if (photoLink && location.search) photoLink.href = `uploadimages.html${location.search}`;
+    if (!main || !info) return;
+    main.addEventListener("change", () => {
+      const file = main.files?.[0];
+      info.textContent = "";
+      if (!file) return;
+      let copied = 0;
+      for (const id of ["ytVideoFile", "ttVideoFile", "fbVideoFile"]) {
+        const target = document.getElementById(id);
+        if (!target) continue;
+        try {
+          const dt = new DataTransfer();
+          dt.items.add(file);
+          target.files = dt.files;
+          target.dispatchEvent(new Event("change", { bubbles: true }));
+          copied++;
+        } catch (_) {}
+      }
+      const strong = document.createElement("strong");
+      strong.textContent = `✓ ${file.name}`;
+      info.appendChild(strong);
+      info.appendChild(document.createTextNode(copied
+        ? " is ready. Next: describe it below and press Generate."
+        : " picked. Please also choose it under each platform below."));
+      document.getElementById("videoPrompt")?.focus({ preventScroll: true });
+    });
+  })();
   bindVideoFileInfo("ytVideoFile", "fileInfo");
   bindVideoFileInfo("ttVideoFile", "ttFileInfo");
   bindVideoFileInfo("fbVideoFile", "fbFileInfo");

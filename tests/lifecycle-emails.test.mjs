@@ -193,3 +193,12 @@ test('every page on the way to a first post loads funnel.js', () => {
   const js = readFileSync(new URL('../funnel.js', import.meta.url), 'utf8');
   for (const id of ['firstPostLink', 'generateBtn', 'firstPostCard']) assert.match(js, new RegExp(id));
 });
+
+test('video page leads with one "Pick a video" step that fills all three platform pickers', () => {
+  const html = readFileSync(new URL('../create-post.html', import.meta.url), 'utf8');
+  const pick = html.indexOf('id="pickVideoStep"');
+  assert.ok(pick > 0 && pick < html.indexOf('id="seoImage"'), 'Step 1 comes before the optional photo');
+  assert.match(html, /<input id="mainVideoFile" type="file" accept="video\/\*"/);
+  assert.match(html, /\["ytVideoFile", "ttVideoFile", "fbVideoFile"\]/);
+  assert.match(html, /Post a photo instead/);
+});
