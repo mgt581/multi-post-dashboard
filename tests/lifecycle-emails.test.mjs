@@ -218,3 +218,14 @@ test('video page: AI reads a frame from the video, one Publish-to-all button, un
     assert.match(body, /return false;/, `${fn} reports failure`);
   }
 });
+
+test('Clarity only loads after Allow, masks typing, and is on the main pages', () => {
+  const js = readFileSync(new URL('../clarity.js', import.meta.url), 'utf8');
+  assert.match(js, /PROJECT_ID = "zmi0fsewjz"/);
+  assert.match(js, /data-clarity-mask/);
+  assert.match(js, /if \(choice === "granted"\)/, 'no Clarity without a stored yes');
+  for (const page of ['index.html', 'app.html', 'folder.html', 'publish-choice.html', 'create-post.html', 'uploadimages.html', 'pricing.html', 'settings.html', 'privacy.html']) {
+    assert.match(readFileSync(new URL(`../${page}`, import.meta.url), 'utf8'), /<script src="clarity\.js" defer><\/script>/, page);
+  }
+  assert.match(readFileSync(new URL('../privacy.html', import.meta.url), 'utf8'), /id="analytics"[\s\S]*mpResetAnalyticsConsent/);
+});
