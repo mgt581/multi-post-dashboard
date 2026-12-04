@@ -454,6 +454,8 @@
       <div class="step-title">Step 2 · Let AI write your captions</div>
       <p class="small">The AI looks at your video and writes the titles, captions and hashtags for you.</p>
       <div style="display: flex; gap: 12px; flex-direction: column;">
+        <button type="button" id="photoOptionsToggle" class="btn secondary" aria-expanded="false" aria-controls="photoOptions"
+          onclick="const o=document.getElementById('photoOptions'); o.hidden=!o.hidden; this.setAttribute('aria-expanded', String(!o.hidden)); this.textContent = o.hidden ? '📸 Use my own photo for the captions (optional)' : 'Hide photo options';">📸 Use my own photo for the captions (optional)</button>
         <div id="photoOptions" hidden>
         <div>
           <label for="seoImage">📸 Add a photo for better captions <span class="small" style="color: var(--muted);">(optional)</span></label>
