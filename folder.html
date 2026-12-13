@@ -56,6 +56,18 @@
     .hero-card p { margin: 4px 0 0; font-size: 22px; font-weight: 800; }
     .hero-card .muted { font-size: 14px; color: var(--muted); margin-top: 2px; }
 
+    .connect-first { display: flex; flex-direction: column; gap: 12px; background: var(--card); border: 2px solid var(--success, #22c55e); border-radius: 20px; padding: 20px 16px; box-shadow: var(--shadow); }
+    .connect-first[hidden] { display: none; }
+    .connect-first .step { font-size: 13px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: var(--accent-2); }
+    .connect-first h2 { margin: 0; font-size: 24px; line-height: 1.2; }
+    .connect-first p { margin: 0; color: var(--muted); }
+    .connect-btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 56px; border-radius: 14px; border: 0; font: inherit; font-size: 17px; font-weight: 800; cursor: pointer; color: #fff; }
+    .connect-btn i { font-size: 20px; }
+    .connect-btn.tiktok { background: #000; border: 1px solid rgba(255,255,255,.25); }
+    .connect-btn.youtube { background: #ef4444; }
+    .connect-btn.facebook { background: #1877f2; }
+    .connect-safe { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+    body.connect-mode .hero-card, body.connect-mode #accountList, body.connect-mode .btn-create-post, body.connect-mode #aiSeoNavLink { display: none; }
     .platform-card {
       display: flex;
       align-items: center;
@@ -214,6 +226,20 @@
       <h1 id="title">Workspace</h1>
       <div style="width:44px;"></div>
     </header>
+
+    <section id="connectFirst" class="connect-first" hidden aria-labelledby="connectFirstTitle">
+      <div class="step">Step 1 of 2</div>
+      <h2 id="connectFirstTitle">Connect where you post</h2>
+      <p>Pick the account you post to most. You can add the others later.</p>
+      <button type="button" class="connect-btn tiktok" data-connect="tiktok"><i class="fa-brands fa-tiktok"></i> Connect TikTok</button>
+      <button type="button" class="connect-btn youtube" data-connect="youtube"><i class="fa-brands fa-youtube"></i> Connect YouTube</button>
+      <button type="button" class="connect-btn facebook" data-connect="facebook"><i class="fa-brands fa-facebook"></i> Connect Facebook</button>
+      <div class="connect-safe">
+        <span>🔒 You'll sign in on TikTok, YouTube or Facebook itself and tap "Allow". We never see your password.</span>
+        <span>✋ We only post when you press Publish, and you can remove the connection any time.</span>
+      </div>
+      <p><strong>Step 2:</strong> pick a video and MultiPost writes the captions and posts it everywhere.</p>
+    </section>
 
     <div class="hero-card">
       <h2>Current Workspace</h2>
@@ -467,6 +493,26 @@
       if (show && wasHidden && justConnected && card.scrollIntoView) card.scrollIntoView({ behavior: "smooth", block: "start" });
     }
 
+    // Nothing connected yet: the whole page becomes one clear "Connect where you post" step.
+    function setConnectFirst(on) {
+      const card = document.getElementById("connectFirst");
+      if (!card) return;
+      card.hidden = !on;
+      document.body?.classList?.toggle("connect-mode", on);
+      if (on) window.mpStep?.("connect_card");
+    }
+    document.addEventListener?.("click", (event) => {
+      const btn = event.target?.closest?.("[data-connect]");
+      if (!btn) return;
+      window.mpStep?.("connect_click");
+      btn.disabled = true;
+      const label = btn.innerHTML;
+      btn.textContent = "Opening…";
+      Promise.resolve(addAccount(btn.dataset.connect)).finally(() => {
+        setTimeout(() => { btn.disabled = false; btn.innerHTML = label; }, 4000);
+      });
+    });
+
     async function render() {
       const fId = getUrlParam("id") || getLS("activeFolderId");
       if (!fId || !userScope) return;
@@ -478,6 +524,7 @@
         document.getElementById("count").innerText = `${accounts.length} total accounts connected`;
         connectedCount = accounts.filter(a => ["youtube", "tiktok", "facebook_page"].includes(a.platform)).length;
         updateFirstPostCard();
+        setConnectFirst(accounts.length === 0);
         listEl.innerHTML = Object.keys(allPlatforms).map(key => {
           const meta = allPlatforms[key];
           if (key === "facebook") return buildFacebookCard(meta, accounts);

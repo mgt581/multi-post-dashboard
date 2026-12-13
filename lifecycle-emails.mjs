@@ -47,7 +47,7 @@ export async function recordSourceVisit(db, source, now = Date.now()) {
   return true;
 }
 
-const FUNNEL_STEPS = new Set(["first_post_card", "first_post_click", "choose_type", "video_page", "image_page",
+const FUNNEL_STEPS = new Set(["connect_card", "connect_click", "first_post_card", "first_post_click", "choose_type", "video_page", "image_page",
   "video_picked", "image_picked", "ai_caption", "publish_pressed"]);
 
 // Counts one step on the way to a first post (from funnel.js), per UTC day. Unknown steps are ignored.

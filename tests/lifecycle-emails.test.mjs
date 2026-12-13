@@ -229,3 +229,13 @@ test('Clarity only loads after Allow, masks typing, and is on the main pages', (
   }
   assert.match(readFileSync(new URL('../privacy.html', import.meta.url), 'utf8'), /id="analytics"[\s\S]*mpResetAnalyticsConsent/);
 });
+
+test('workspace with nothing connected becomes one "Connect where you post" step', () => {
+  const html = readFileSync(new URL('../folder.html', import.meta.url), 'utf8');
+  assert.match(html, /id="connectFirst" class="connect-first" hidden/);
+  for (const p of ['tiktok', 'youtube', 'facebook']) assert.match(html, new RegExp(`data-connect="${p}"`));
+  assert.match(html, /setConnectFirst\(accounts\.length === 0\)/);
+  assert.match(html, /body\.connect-mode[^{]*\.btn-create-post/, 'the post button is hidden until something is connected');
+  const js = readFileSync(new URL('../funnel.js', import.meta.url), 'utf8');
+  assert.match(js, /"connect_card", "connect_click"/);
+});

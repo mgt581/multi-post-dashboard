@@ -1,7 +1,7 @@
 // Counts how far people get on the way to their first post, so we can see which step loses them.
 // Each step is counted once per browser session, as an anonymous daily total (no user details).
 (function () {
-  var STEPS = ["first_post_card", "first_post_click", "choose_type", "video_page", "image_page",
+  var STEPS = ["connect_card", "connect_click", "first_post_card", "first_post_click", "choose_type", "video_page", "image_page",
     "video_picked", "image_picked", "ai_caption", "publish_pressed"];
 
   function apiBase() {
