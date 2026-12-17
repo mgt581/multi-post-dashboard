@@ -391,6 +391,7 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
     import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
     import { renderBillingControls } from "./billing-ui.mjs";
+    import { preprocessImageFile } from "./image-preprocessor.mjs";
 
     const firebaseConfig = {
       apiKey: "AIzaSyDJBCJrMwyjLiMFG7QhfG09cKZa_2Y4UGM",
@@ -425,7 +426,8 @@
     let activeFacebookName = "Not linked";
     let activeFacebookId = "";
     let selectedImageFile = null;
-    let selectedImageDataUrl = "";
+    // Smaller copy of the chosen picture for the AI. Facebook still gets the original file.
+    let aiImageReady = Promise.resolve("");
 
     const statusEl = document.getElementById("status");
     const dropzone = document.getElementById("dropzone");
@@ -751,10 +753,13 @@
       }
 
       selectedImageFile = file;
+      aiImageReady = preprocessImageFile(file).then((result) => result.dataUrl);
+      // generateImageSEO() shows any failure; posting without AI must still work.
+      aiImageReady.catch(() => {});
+
       const reader = new FileReader();
       reader.onload = (ev) => {
-        selectedImageDataUrl = ev.target?.result || "";
-        renderImagePreview(selectedImageDataUrl);
+        if (file === selectedImageFile) renderImagePreview(ev.target?.result || "");
       };
       reader.readAsDataURL(file);
     }
@@ -883,7 +888,7 @@
       }
       const prompt = document.getElementById("imagePrompt").value.trim();
 
-      if (!selectedImageDataUrl && !prompt) {
+      if (!selectedImageFile && !prompt) {
         alert("Please choose an image, add a brief, or both.");
         return;
       }
@@ -899,13 +904,14 @@
           activeFacebookName ? `Account: ${activeFacebookName}` : ""
         ].filter(Boolean);
 
+        const aiImageDataUrl = await aiImageReady;
         const res = await authenticatedFetch(`${apiBase}/generate-premium-seo`, {
           method: "POST",
           headers: { "Content-Type": "application/json", client_platform: getClientPlatform() },
           body: JSON.stringify({
             user_id: userScope,
             topic: topicParts.join("\n"),
-            image_url: selectedImageDataUrl,
+            image_url: aiImageDataUrl,
             folder_id: activeFolderId,
             folder_name: activeFolderName,
             facebook_account: activeFacebookName

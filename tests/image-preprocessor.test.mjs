@@ -37,3 +37,11 @@ test("does not silently generate text-only SEO after photo processing fails", ()
   assert.match(page, /if \(!imageUrl && window\.seoImageError\)/);
   assert.match(page, /setStatus\(window\.seoImageError, "error"\)/);
 });
+
+test("the image post page sends the AI a shrunk copy but posts the original", () => {
+  const page = fs.readFileSync(new URL("../uploadimages.html", import.meta.url), "utf8");
+  assert.match(page, /import \{ preprocessImageFile \} from "\.\/image-preprocessor\.mjs"/);
+  assert.match(page, /aiImageReady = preprocessImageFile\(file\)/);
+  assert.match(page, /image_url: aiImageDataUrl/);
+  assert.match(page, /form\.append\("image", selectedImageFile\)/);
+});
