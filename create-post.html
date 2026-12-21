@@ -761,6 +761,8 @@
   let publishAllMode = false;
   let contextLoaded = false;
   const postLinks = {};
+  // What each platform last said about the video: live, failed, action (finish in the app) or processing.
+  const postOutcomes = {};
   let billingReady = false;
   let hasBillingAccess = false;
 
@@ -955,7 +957,7 @@
   }
 
   async function waitForTikTokVideo(publishId, sessionId) {
-    if (!publishId) return;
+    if (!publishId) return "processing";
     const publishButton = document.querySelector('button[onclick="publishTikTok()"]');
     let completionNotified = false;
     setTikTokViewButton({ label: "TikTok is processing…", disabled: true });
@@ -980,13 +982,13 @@
             publishButton.disabled = false;
             publishButton.textContent = "🎵 Publish to TikTok";
           }
-          return;
+          return "failed";
         }
         if (response.ok && data.success && data.requiresUserAction) {
           setTikTokViewButton({ url: data.tiktokProfileUrl || "https://www.tiktok.com/", label: "Open TikTok to finish", disabled: false });
           setStatus(`TikTok received the video. Open TikTok and finish the draft from your inbox.`, "working");
           if (publishButton) publishButton.textContent = "Finish in TikTok";
-          return;
+          return "action";
         }
         if (response.ok && data.success && data.ready) {
           const viewUrl = data.tiktokUrl || data.viewUrl || data.tiktokProfileUrl || "https://www.tiktok.com/";
@@ -999,7 +1001,8 @@
           showTikTokPublishSuccess(data.publiclyAvailable
             ? `Video published to "${activeTikTokName}"${data.tiktokUrl ? "." : ". Its link is still being prepared."}`
             : `TikTok confirmed the post for "${activeTikTokName}". It is not publicly viewable.`);
-          if (!completionNotified) {
+          if (data.tiktokUrl) postLinks.tiktok = data.tiktokUrl;
+          if (!completionNotified && !publishAllMode) {
             completionNotified = true;
             if (data.tiktokUrl && confirm(`Published to "${activeTikTokName}".\n\nOpen the TikTok video now?`)) {
               window.open(data.tiktokUrl, "_blank");
@@ -1009,7 +1012,7 @@
                 : `TikTok confirmed the post for "${activeTikTokName}". It is not publicly viewable.`);
             }
           }
-          return;
+          return "live";
         }
         if (response.ok && data.success && data.complete) {
           const message = data.privacyStatus === "PUBLIC_TO_EVERYONE"
@@ -1020,8 +1023,9 @@
           if (publishButton) publishButton.textContent = "✅ Published";
           if (!completionNotified) {
             completionNotified = true;
-            alert(message);
+            if (!publishAllMode) alert(message);
           }
+          if (publishAllMode) return "live";
           continue;
         }
         if (response.ok && data.success) {
@@ -1035,10 +1039,11 @@
       setTikTokViewButton({ label: "TikTok still processing…", disabled: true });
       if (publishButton) publishButton.textContent = "TikTok still processing…";
     }
+    return completionNotified ? "live" : "processing";
   }
 
   async function waitForFacebookVideo(videoId, pageUrl) {
-    if (!videoId) return;
+    if (!videoId) return "processing";
     const publishButton = document.querySelector('button[onclick="publishFacebook()"]');
     for (let attempt = 0; attempt < 100; attempt += 1) {
       if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 3000));
@@ -1059,12 +1064,14 @@
           });
           setStatus(`Video is live on "${activeFacebookName}"`, "success");
           if (publishButton) publishButton.textContent = "✅ Published";
-          if (data.videoUrl && confirm(`Published to "${activeFacebookName}".\n\nOpen the Facebook video now?`)) {
+          if (publishAllMode) {
+            if (data.videoUrl) postLinks.facebook = data.videoUrl;
+          } else if (data.videoUrl && confirm(`Published to "${activeFacebookName}".\n\nOpen the Facebook video now?`)) {
             window.open(data.videoUrl, "_blank");
           } else if (!data.videoUrl) {
             alert(`Facebook confirmed the Reel was published to "${activeFacebookName}". Open your Page to view it.`);
           }
-          return;
+          return "live";
         } else {
           if (response.ok && data.success && data.failed) {
             hideFacebookPublishSuccess();
@@ -1073,7 +1080,7 @@
               publishButton.disabled = false;
               publishButton.textContent = '📘 Publish to Facebook';
             }
-            return;
+            return "failed";
           }
           if (!response.ok && data.error) {
             hideFacebookPublishSuccess();
@@ -1082,7 +1089,7 @@
               publishButton.disabled = false;
               publishButton.textContent = "📘 Publish to Facebook";
             }
-            return;
+            return "failed";
           }
         }
       } catch (error) {
@@ -1095,6 +1102,7 @@
       label: "Go to Facebook Page"
     });
     if (publishButton) publishButton.textContent = "Facebook still processing…";
+    return "processing";
   }
 
   function setLoading(isLoading) {
@@ -1765,7 +1773,8 @@
       if (warning) {
         alert(`⚠️ Note: ${warning}`);
       }
-      await waitForTikTokVideo(publishId, sessionId);
+      postOutcomes.tiktok = await waitForTikTokVideo(publishId, sessionId);
+      if (postOutcomes.tiktok === "failed") return false;
       return true;
     } catch (err) {
       console.error(err);
@@ -1896,7 +1905,8 @@
         disabled: true
       });
       if (publishedUrl) postLinks.facebook = publishedUrl;
-      await waitForFacebookVideo(data.videoId, publishedUrl);
+      postOutcomes.facebook = await waitForFacebookVideo(data.videoId, publishedUrl);
+      if (postOutcomes.facebook === "failed") return false;
       return true;
     } catch (err) {
       console.error(err);
@@ -2061,8 +2071,12 @@
           continue;
         }
         progress.textContent = `Posting to ${label}…`;
+        delete postOutcomes[key];
+        delete postLinks[key];
         const ok = await runners[key]();
-        results.push({ key, label, name, ok: ok === true });
+        const outcome = postOutcomes[key];
+        results.push({ key, label, name, ok: ok === true, outcome,
+          note: outcome === "failed" ? `${label} could not publish this video. Please try again.` : "" });
       }
       const posted = results.filter((r) => r.ok);
       const missed = results.filter((r) => !r.ok);
@@ -2082,7 +2096,11 @@
     if (!list || !overlay) return;
     list.replaceChildren(...results.map((r) => {
       const li = document.createElement("li");
-      li.textContent = `${r.ok ? "✅" : "⚠️"} ${r.label} (${r.name})${r.ok ? "" : ` – ${r.note || "not posted"}`}`;
+      const waiting = r.ok && (r.outcome === "processing" || r.outcome === "action");
+      const detail = !r.ok ? r.note || "not posted"
+        : r.outcome === "action" ? "open TikTok and finish it from your inbox"
+        : waiting ? `still processing, check ${r.label} in a few minutes` : "";
+      li.textContent = `${!r.ok ? "⚠️" : waiting ? "⏳" : "✅"} ${r.label} (${r.name})${detail ? ` – ${detail}` : ""}`;
       const link = r.ok && postLinks[r.key];
       if (link && /^https:\/\//.test(link)) {
         const a = document.createElement("a");

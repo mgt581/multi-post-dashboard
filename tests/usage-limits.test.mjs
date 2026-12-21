@@ -605,3 +605,45 @@ test('a free account can create its workspace from the dashboard, which names it
     assert.equal(sqlite.prepare("SELECT COUNT(*) c FROM folders WHERE user_id = 'new@example.com'").get().c, 1);
   } finally { globalThis.fetch = original; sqlite.close(); }
 });
+
+test('reconciler swaps an expired TikTok token for a refreshed one and still settles the post', async () => {
+  const { sqlite, env } = fixture();
+  Object.assign(env, { TIKTOK_CLIENT_KEY: 'key', TIKTOK_CLIENT_SECRET: 'secret' });
+  const now = Math.floor(Date.now() / 1000);
+  sqlite.prepare("INSERT INTO accounts (user_id,folder_id,platform,access_token,refresh_token,expires_at) VALUES ('uid-1',1,'tiktok','old','refresh',?)").run((now - 60) * 1000);
+  for (const id of ['done', 'rejected']) {
+    sqlite.prepare("INSERT INTO billing_publish_slots (id,user_id,platform,month_start,status) VALUES (?,'uid-1','tiktok',?,'pending')").run(id, monthStart());
+    sqlite.prepare("INSERT INTO upload_sessions (id,platform,access_token,video_id,title,folder_id,user_id,expires_at) VALUES (?,'tiktok','old',?,'SELF_ONLY','1','uid-1',?)").run(id, id, now + 3600);
+    sqlite.prepare('INSERT INTO billing_publish_sessions (session_id,slot_id) VALUES (?,?)').run(id, id);
+  }
+  let refreshes = 0;
+  const fetcher = async (url, init) => {
+    if (String(url).includes('/oauth/token/')) { refreshes++; return Response.json({ access_token: 'new', refresh_token: 'refresh2', expires_in: 86400 }); }
+    if (init.headers.Authorization !== 'Bearer new') return Response.json({ error: { code: 'access_token_invalid' } }, { status: 401 });
+    return Response.json({ error: { code: 'ok' }, data: { status: JSON.parse(init.body).publish_id === 'done' ? 'PUBLISH_COMPLETE' : 'FAILED' } });
+  };
+  try {
+    assert.deepEqual(await reconcilePendingPublications(env, fetcher, now), { scanned: 2, completed: 1, failed: 1 });
+    assert.equal(refreshes, 1, 'the second post reuses the refreshed token');
+    assert.deepEqual({ ...sqlite.prepare("SELECT access_token, refresh_token FROM accounts WHERE platform='tiktok'").get() }, { access_token: 'new', refresh_token: 'refresh2' });
+  } finally { sqlite.close(); }
+});
+
+test('reconciler leaves the post pending when the TikTok account was disconnected', async () => {
+  const { sqlite, env } = fixture();
+  const now = Math.floor(Date.now() / 1000);
+  sqlite.prepare("INSERT INTO billing_publish_slots (id,user_id,platform,month_start,status) VALUES ('gone','uid-1','tiktok',?,'pending')").run(monthStart());
+  sqlite.prepare("INSERT INTO upload_sessions (id,platform,access_token,video_id,title,folder_id,user_id,expires_at) VALUES ('gone','tiktok','old','gone','SELF_ONLY','1','uid-1',?)").run(now + 3600);
+  sqlite.prepare("INSERT INTO billing_publish_sessions (session_id,slot_id) VALUES ('gone','gone')").run();
+  const fetcher = async () => Response.json({ error: { code: 'access_token_invalid' } }, { status: 401 });
+  try {
+    assert.deepEqual(await reconcilePendingPublications(env, fetcher, now), { scanned: 1, completed: 0, failed: 0 });
+    assert.equal(sqlite.prepare("SELECT status FROM billing_publish_slots WHERE id='gone'").get().status, 'pending');
+  } finally { sqlite.close(); }
+});
+
+test('Publish to all never ticks a platform that rejected the video', () => {
+  const html = readFileSync(new URL('../create-post.html', import.meta.url), 'utf8');
+  for (const key of ['tiktok', 'facebook']) assert.match(html, new RegExp(`if \\(postOutcomes\\.${key} === "failed"\\) return false;`));
+  assert.match(html, /still processing, check/);
+});
