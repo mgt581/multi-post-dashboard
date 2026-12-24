@@ -647,3 +647,21 @@ test('Publish to all never ticks a platform that rejected the video', () => {
   for (const key of ['tiktok', 'facebook']) assert.match(html, new RegExp(`if \\(postOutcomes\\.${key} === "failed"\\) return false;`));
   assert.match(html, /still processing, check/);
 });
+
+test('after a day, a published TikTok without a public ID completes and an upload that never arrived is released', async () => {
+  const { sqlite, env } = fixture();
+  const now = Math.floor(Date.now() / 1000);
+  const replies = { published: 'PUBLISH_COMPLETE', abandoned: 'PROCESSING_UPLOAD', inbox: 'SEND_TO_USER_INBOX' };
+  for (const id of Object.keys(replies)) {
+    sqlite.prepare("INSERT INTO billing_publish_slots (id,user_id,platform,month_start,status,created_at) VALUES (?,'uid-1','tiktok',?,'pending',?)").run(id, monthStart(), now);
+    sqlite.prepare("INSERT INTO upload_sessions (id,platform,access_token,video_id,title,folder_id,user_id,expires_at) VALUES (?,'tiktok','token',?,'PUBLIC_TO_EVERYONE','1','uid-1',?)").run(id, id, now + 3600);
+    sqlite.prepare('INSERT INTO billing_publish_sessions (session_id,slot_id) VALUES (?,?)').run(id, id);
+  }
+  const fetcher = async (_url, init) => Response.json({ error: { code: 'ok' }, data: { status: replies[JSON.parse(init.body).publish_id] } });
+  const state = id => sqlite.prepare('SELECT status FROM billing_publish_slots WHERE id=?').get(id).status;
+  try {
+    assert.deepEqual(await reconcilePendingPublications(env, fetcher, now + 3600), { scanned: 3, completed: 0, failed: 0 }, 'nothing is decided on day one');
+    assert.deepEqual(await reconcilePendingPublications(env, fetcher, now + 90000), { scanned: 3, completed: 1, failed: 1 });
+    assert.deepEqual(Object.keys(replies).map(state), ['completed', 'failed', 'pending']);
+  } finally { sqlite.close(); }
+});

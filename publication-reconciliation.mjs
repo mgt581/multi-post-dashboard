@@ -49,7 +49,7 @@ async function currentTikTokToken(env, fetcher, item, now) {
 /** Reconcile only provider-confirmed outcomes. Unknown responses retain a place for review. */
 export async function reconcilePendingPublications(env, fetcher = fetch, now = Math.floor(Date.now() / 1000)) {
   const { results = [] } = await env.DB.prepare(`SELECT s.id AS slot_id, s.user_id, s.platform,
-      u.id AS session_id, u.video_id, u.access_token, u.page_id, u.title, u.folder_id
+      u.id AS session_id, u.video_id, u.access_token, u.page_id, u.title, u.folder_id, s.created_at
     FROM billing_publish_slots s
     JOIN billing_publish_sessions b ON b.slot_id = s.id
     JOIN upload_sessions u ON u.id = b.session_id
@@ -90,6 +90,14 @@ export async function reconcilePendingPublications(env, fetcher = fetch, now = M
         const outcome = evaluateTikTokPublishStatus(result.data);
         ready = outcome.publiclyAvailable || (outcome.complete && String(item.title || '').toUpperCase() !== 'PUBLIC_TO_EVERYONE');
         rejected = outcome.failed;
+        // A day on, two answers are final even though TikTok gives no public post ID:
+        // published (e.g. a private account, or never made public), and an upload that
+        // never arrived (upload links only last an hour).
+        if (!ready && !rejected && now - Number(item.created_at) > 86400) {
+          console.warn('TikTok post still open after a day', item.slot_id, outcome.status || 'no status');
+          if (outcome.complete) ready = true;
+          else if (outcome.status === 'PROCESSING_UPLOAD') rejected = true;
+        }
       }
       if (ready || rejected) {
         const status = ready ? 'completed' : 'failed';
